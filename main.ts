@@ -1,27 +1,30 @@
-// Lantern Deep hand-in (Node 22, standard library only).
+// Hand-in script for "Lantern Deep" (Node 22, no dependencies).
 //
-// The game is the static game/ folder beside this file: plain HTML and ES modules
-// a desktop browser loads offline. This program hands it in — it copies game/ and
-// screenshots/ to /output and writes /output/dossier.json with buildDossier from
-// the kit's vendored library (vendor/makefun-game.ts, unchanged). The dossier is
-// the summary the judge reads: the screenshots plus the game's source outline.
+// The actual game lives in the game/ folder next to this file: static HTML
+// and ES modules that a desktop browser can open with no network. Running
+// this script assembles the submission: it mirrors game/ and screenshots/
+// into the output directory and writes dossier.json there using the kit's
+// vendored buildDossier helper (vendor/makefun-game.ts, used as-is). That
+// dossier is what the judge sees — the screenshots plus a source outline.
 //
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
-// Play it locally with `node serve.ts`, then open http://localhost:8080.
+// The grader writes to /output; for a local dry run, point
+// MAKEFUN_OUTPUT_DIR at a scratch folder instead:
+//   MAKEFUN_OUTPUT_DIR=out node main.ts
+// To play the game itself, run `node serve.ts` and open http://localhost:8080.
 
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier, DossierError, type DossierCaps } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+// Resolve everything relative to this file so the script works from any cwd.
+const repoRoot = fileURLToPath(new URL('.', import.meta.url));
+const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-// The scorer's own caps, so a local run refuses exactly what the grader would:
-// game/ at most 993 files and 48 MiB in all, paths at most 1000 bytes, at most
-// 4 screenshots of at most 256 KiB each, dossier text capped at 160 KiB.
-const caps: DossierCaps = {
+// Mirror the scorer's limits so a local run rejects exactly what the grader
+// would: game/ capped at 993 files / 48 MiB total, paths up to 1000 bytes,
+// at most 4 screenshots of 256 KiB each, dossier text up to 160 KiB.
+const limits: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
@@ -29,20 +32,23 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+// Stage the deliverables first: the game tree, then the screenshots
+// (the screenshots folder is optional, so guard the copy).
+mkdirSync(outputDir, { recursive: true });
+cpSync(join(repoRoot, 'game'), join(outputDir, 'game'), { recursive: true });
+mkdirSync(join(outputDir, 'screenshots'), { recursive: true });
+if (existsSync(join(repoRoot, 'screenshots'))) {
+  cpSync(join(repoRoot, 'screenshots'), join(outputDir, 'screenshots'), { recursive: true });
 }
 
+// Build the dossier last, once everything it summarizes is in place.
 try {
-  const dossier = buildDossier(out, caps);
-  writeFileSync(join(out, 'dossier.json'), dossier);
-  console.log(`main.ts: wrote dossier.json (${dossier.byteLength} bytes) for Lantern Deep`);
+  const dossier = buildDossier(outputDir, limits);
+  writeFileSync(join(outputDir, 'dossier.json'), dossier);
+  console.log(`Lantern Deep handed in: game, screenshots and dossier.json (${dossier.byteLength} bytes) written to ${outputDir}`);
 } catch (err) {
   if (!(err instanceof DossierError)) throw err;
-  // buildDossier stops at its first refusal; locally this is where you read why.
-  console.error(`main.ts: no dossier.json written: ${err.message}`);
+  // buildDossier bails on its first refusal; surface the reason and fail.
+  console.error(`Lantern Deep hand-in refused: ${err.message}`);
   process.exitCode = 1;
 }
